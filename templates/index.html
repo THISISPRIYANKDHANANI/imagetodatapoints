@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Curve Digitizer</title>
+<style>
+:root {
+  --bg:#1a1d23; --panel:#22262e; --panel2:#2a2f3a; --border:#363d4d;
+  --text:#e0e4ee; --muted:#7a8499; --accent:#4f8cff; --green:#2ecc87;
+  --red:#e05555; --yellow:#e0b030;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;}
+header{padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:16px;flex-shrink:0;}
+header h1{font-size:16px;font-weight:700;letter-spacing:.02em;}
+header .badge{font-size:11px;color:var(--muted);}
+.main{display:grid;grid-template-columns:280px 1fr 300px;gap:0;flex:1;min-height:0;}
+.sidebar{background:var(--panel);border-right:1px solid var(--border);overflow-y:auto;display:flex;flex-direction:column;gap:0;}
+.sidebar-right{background:var(--panel);border-left:1px solid var(--border);overflow-y:auto;}
+.sec{padding:12px;border-bottom:1px solid var(--border);}
+.sec-title{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px;}
+button{background:var(--accent);color:#fff;border:none;border-radius:4px;padding:6px 11px;font-size:12px;cursor:pointer;font-weight:600;}
+button.ghost{background:var(--panel2);border:1px solid var(--border);color:var(--text);font-weight:400;}
+button.green{background:var(--green);}
+button.red{background:var(--red);}
+button:disabled{opacity:.4;cursor:not-allowed;}
+button.full{width:100%;}
+input[type=number],input[type=text]{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:5px 7px;font-size:12px;width:100%;}
+input:focus{outline:1px solid var(--accent);}
+input.needs-value{border-color:var(--yellow);}
+label{font-size:11px;color:var(--muted);display:block;margin-bottom:3px;}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;}
+.row4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px;margin-bottom:6px;}
+.msg{font-size:11px;margin-top:6px;min-height:14px;}
+.msg.ok{color:var(--green);}
+.msg.err{color:var(--red);}
+.msg.warn{color:var(--yellow);}
+.drop-zone{border:2px dashed var(--border);border-radius:6px;padding:18px;text-align:center;color:var(--muted);cursor:pointer;font-size:12px;}
+.drop-zone:hover{border-color:var(--accent);color:var(--text);}
+.page-thumb{display:flex;align-items:center;gap:8px;padding:5px;border-radius:4px;cursor:pointer;border:1px solid transparent;}
+.page-thumb:hover{background:var(--panel2);}
+.page-thumb.active{background:var(--panel2);border-color:var(--accent);}
+.page-thumb img{width:36px;height:36px;object-fit:cover;border-radius:3px;background:#fff;}
+.viewer-wrap{position:relative;overflow:hidden;background:#0d0f12;cursor:crosshair;flex:1;}
+.vtransform{position:absolute;top:0;left:0;transform-origin:0 0;}
+.vtransform img{display:block;max-width:none;user-select:none;-webkit-user-drag:none;}
+.vtransform svg{position:absolute;top:0;left:0;pointer-events:none;}
+.toolbar{display:flex;gap:6px;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap;align-items:center;}
+.hint-bar{padding:5px 10px;background:var(--panel2);border-top:1px solid var(--border);font-size:11px;color:var(--muted);flex-shrink:0;}
+.center-col{display:flex;flex-direction:column;min-height:0;}
+.curve-card{background:var(--panel2);border:1px solid var(--border);border-radius:5px;padding:8px;margin-bottom:8px;}
+.curve-card .cname{font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;margin-bottom:4px;}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex-shrink:0;}
+.curve-card .meta{font-size:11px;color:var(--muted);margin-bottom:6px;}
+.calib-grid{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:4px 6px;align-items:center;font-size:11px;}
+.calib-grid span{color:var(--muted);white-space:nowrap;}
+.pick-btn{padding:3px 7px;font-size:11px;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📈 Curve Digitizer</h1>
+  <span class="badge" id="sessionBadge">No file loaded</span>
+  <span class="badge" id="modeBadge" style="margin-left:auto;color:var(--yellow);"></span>
+</header>
+
+<div class="main">
+<!-- ═══ LEFT SIDEBAR ═══ -->
+<div class="sidebar">
+
+  <!-- Upload -->
+  <div class="sec">
+    <div class="sec-title">1 · Upload</div>
+    <div class="drop-zone" id="dropZone">Click or drag PDF / PNG / JPG / TIFF</div>
+    <input type="file" id="fileInput" accept=".pdf,.png,.jpg,.jpeg,.bmp,.tif,.tiff" style="display:none">
+    <div class="msg" id="uploadMsg"></div>
+  </div>
+
+  <!-- Pages -->
+  <div class="sec">
+    <div class="sec-title">2 · Page</div>
+    <div id="pageList"><span style="font-size:11px;color:var(--muted)">Upload a file first.</span></div>
+  </div>
+
+  <!-- Axis Calibration -->
+  <div class="sec">
+    <div class="sec-title">3 · Axis Calibration <span style="color:var(--yellow);font-size:10px">(for real units)</span></div>
+    <p style="font-size:11px;color:var(--muted);margin-bottom:10px;">
+      For each point: type the real value, then click <b>Pick</b> and click that tick on the graph.
+      X1 &amp; Y1 are the same bottom-left corner.
+    </p>
+
+    <!-- X1 (origin corner) -->
+    <div style="background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:8px;margin-bottom:6px;">
+      <div style="font-size:11px;font-weight:700;color:var(--accent);margin-bottom:6px;">X1 / Y1 — Origin corner (bottom-left)</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:5px;">
+        <div><label>X1 real value</label><input type="text" inputmode="decimal" id="x1val" placeholder="e.g. 120"></div>
+        <div><label>Y1 real value</label><input type="text" inputmode="decimal" id="y1val" placeholder="e.g. -0.6"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:5px;align-items:end;">
+        <div><label>Pixel X</label><input type="number" id="x1px" placeholder="—" step="any"></div>
+        <div><label>Pixel Y</label><input type="number" id="y1px" placeholder="—" step="any"></div>
+        <button class="ghost pick-btn" data-pick="x1y1" style="height:28px;white-space:nowrap;">Pick</button>
+      </div>
+    </div>
+
+    <!-- X2 -->
+    <div style="background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:8px;margin-bottom:6px;">
+      <div style="font-size:11px;font-weight:700;color:var(--accent);margin-bottom:6px;">X2 — Right end of X axis</div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:5px;align-items:end;">
+        <div><label>X2 real value</label><input type="text" inputmode="decimal" id="x2val" placeholder="e.g. 140"></div>
+        <button class="ghost pick-btn" data-pick="x2" style="height:28px;">Pick</button>
+      </div>
+      <div style="margin-top:5px;"><label>Pixel X (auto-filled on pick)</label><input type="text" inputmode="decimal" id="x2px" placeholder="—"></div>
+    </div>
+
+    <!-- Y2 -->
+    <div style="background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:8px;margin-bottom:8px;">
+      <div style="font-size:11px;font-weight:700;color:var(--green);margin-bottom:6px;">Y2 — Top end of Y axis</div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:5px;align-items:end;">
+        <div><label>Y2 real value</label><input type="text" inputmode="decimal" id="y2val" placeholder="e.g. 0.6"></div>
+        <button class="ghost pick-btn" data-pick="y2" style="height:28px;">Pick</button>
+      </div>
+      <div style="margin-top:5px;"><label>Pixel Y (auto-filled on pick)</label><input type="text" inputmode="decimal" id="y2px" placeholder="—"></div>
+    </div>
+
+    <button class="full green" id="saveCalibBtn">Save Calibration</button>
+    <div class="msg" id="calibMsg"></div>
+  </div>
+
+</div>
+<!-- ═══ CENTER VIEWER ═══ -->
+<div class="center-col">
+  <div class="toolbar">
+    <button class="ghost" id="zoomIn">+</button>
+    <button class="ghost" id="zoomOut">−</button>
+    <button class="ghost" id="zoomFit">Fit</button>
+    <div style="width:1px;height:20px;background:var(--border);margin:0 4px;"></div>
+    <div style="display:flex;align-items:center;gap:6px;">
+      <label for="curveName" style="margin:0;font-size:11px;color:var(--muted);">Curve name</label>
+      <input type="text" id="curveName" placeholder="Curve_1" style="width:140px;">
+    </div>
+    <button id="addCurveBtn" disabled>+ Trace Curve</button>
+    <button class="ghost" id="undoCurvePointBtn" style="display:none;">Undo Point</button>
+    <button class="green" id="finishCurveBtn" style="display:none;">Finish Trace</button>
+  </div>
+  <div class="viewer-wrap" id="viewerWrap">
+    <div class="vtransform" id="vt">
+      <img id="pageImg" draggable="false">
+      <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+  </div>
+  <div class="hint-bar" id="hintBar">Upload a graph to begin. Scroll to zoom · Space+drag to pan.</div>
+</div>
+
+<!-- ═══ RIGHT SIDEBAR ═══ -->
+<div class="sidebar-right">
+  <div class="sec">
+    <div class="sec-title">4 · Extracted Curves</div>
+    <div id="curveList"><span style="font-size:11px;color:var(--muted)">Traced curves appear here.</span></div>
+  </div>
+  <div class="sec">
+    <button class="full green" id="exportAllBtn" disabled>⬇ Download All (ZIP)</button>
+  </div>
+</div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+// ── State ──────────────────────────────────────────────────────────────────
+const S = {
+  sessionId:null, pages:[], currentPage:null,
+  natW:0, natH:0, zoom:1, panX:0, panY:0,
+  spaceDown:false, dragging:false, dragStart:null,
+  mode:"idle",          // idle | pick_x1|pick_x2|pick_y2 | curve_start|curve_waypoints
+  pendingName:null, pendingPoints:[],
+  curves:{},
+  calibrated:false,
+};
+const COLORS=["#4f8cff","#2ecc87","#e0b030","#e05555","#c77dff","#5de3d0","#ff9f5d"];
+let colorIdx=0;
+const nextColor=()=>COLORS[(colorIdx++)%COLORS.length];
+
+// ── Element refs ────────────────────────────────────────────────────────────
+const $=id=>document.getElementById(id);
+const dropZone=$("dropZone"), fileInput=$("fileInput");
+const uploadMsg=$("uploadMsg"), pageList=$("pageList");
+const saveCalibBtn=$("saveCalibBtn"), calibMsg=$("calibMsg");
+const addCurveBtn=$("addCurveBtn");
+const undoCurvePointBtn=$("undoCurvePointBtn");
+const finishCurveBtn=$("finishCurveBtn");
+const curveNameInput=$("curveName");
+const viewerWrap=$("viewerWrap"), vt=$("vt");
+const pageImg=$("pageImg"), svg=$("svg");
+const hintBar=$("hintBar"), sessionBadge=$("sessionBadge"), modeBadge=$("modeBadge");
+const curveList=$("curveList"), exportAllBtn=$("exportAllBtn");
+
+// Calib inputs
+const fields={
+  x1val:$("x1val"),x1px:$("x1px"),
+  x2val:$("x2val"),x2px:$("x2px"),
+  y1val:$("y1val"),y1px:$("y1px"),
+  y2val:$("y2val"),y2px:$("y2px"),
+};
+
+// ── Upload ──────────────────────────────────────────────────────────────────
+dropZone.addEventListener("click",()=>fileInput.click());
+dropZone.addEventListener("dragover",e=>{e.preventDefault();dropZone.style.borderColor="var(--accent)";});
+dropZone.addEventListener("dragleave",()=>{dropZone.style.borderColor="";});
+dropZone.addEventListener("drop",e=>{e.preventDefault();dropZone.style.borderColor="";if(e.dataTransfer.files[0])doUpload(e.dataTransfer.files[0]);});
+fileInput.addEventListener("change",()=>{if(fileInput.files[0])doUpload(fileInput.files[0]);});
+
+function doUpload(file){
+  const fd=new FormData();fd.append("file",file);
+  setMsg(uploadMsg,"Uploading…","warn");
+  fetch("/api/upload",{method:"POST",body:fd}).then(r=>r.json()).then(d=>{
+    if(d.error)throw new Error(d.error);
+    S.sessionId=d.session_id; S.pages=d.pages; S.curves={}; S.calibrated=false;
+    S.pendingPoints=[]; S.mode="idle";
+    sessionBadge.textContent="Session "+d.session_id.slice(0,8)+" · "+file.name;
+    setMsg(uploadMsg,`Loaded ${d.pages.length} page(s).`,"ok");
+    renderPageList();
+    selectPage(d.pages[0].page);
+    addCurveBtn.disabled=false;
+    renderCurveList();
+  }).catch(e=>setMsg(uploadMsg,"Error: "+e.message,"err"));
+}
+
+// ── Page list ───────────────────────────────────────────────────────────────
+function renderPageList(){
+  pageList.innerHTML="";
+  S.pages.forEach(p=>{
+    const d=document.createElement("div");
+    d.className="page-thumb"+(p.page===S.currentPage?" active":"");
+    d.innerHTML=`<img src="${p.url}"><div style="font-size:11px">Page ${p.page}<br><span style="color:var(--muted)">${p.width}×${p.height}</span></div>`;
+    d.addEventListener("click",()=>selectPage(p.page));
+    pageList.appendChild(d);
+  });
+}
+
+// ── Viewer ──────────────────────────────────────────────────────────────────
+function selectPage(n){
+  S.currentPage=n; S.mode="idle"; S.pendingPoints=[]; updateHint(); renderPageList();
+  const info=S.pages.find(p=>p.page===n);
+  pageImg.src=info.url;
+  pageImg.onload=()=>{
+    S.natW=pageImg.naturalWidth; S.natH=pageImg.naturalHeight;
+    pageImg.style.width=S.natW+"px"; pageImg.style.height=S.natH+"px";
+    svg.setAttribute("width",S.natW); svg.setAttribute("height",S.natH);
+    svg.setAttribute("viewBox",`0 0 ${S.natW} ${S.natH}`);
+    fitView(); redrawOverlay();
+  };
+  saveCalibBtn.disabled=false;
+}
+
+function fitView(){
+  const r=viewerWrap.getBoundingClientRect();
+  const sc=Math.min(r.width/S.natW,r.height/S.natH,1);
+  S.zoom=sc>0?sc:1;
+  S.panX=(r.width-S.natW*S.zoom)/2; S.panY=10;
+  applyT();
+}
+function applyT(){vt.style.transform=`translate(${S.panX}px,${S.panY}px) scale(${S.zoom})`;}
+
+$("zoomIn").addEventListener("click",()=>{S.zoom*=1.25;applyT();});
+$("zoomOut").addEventListener("click",()=>{S.zoom/=1.25;applyT();});
+$("zoomFit").addEventListener("click",fitView);
+
+viewerWrap.addEventListener("wheel",e=>{
+  e.preventDefault();
+  const r=viewerWrap.getBoundingClientRect();
+  const mx=e.clientX-r.left, my=e.clientY-r.top;
+  const f=e.deltaY<0?1.12:1/1.12;
+  const bx=(mx-S.panX)/S.zoom, by=(my-S.panY)/S.zoom;
+  S.zoom*=f; S.panX=mx-bx*S.zoom; S.panY=my-by*S.zoom; applyT();
+},{passive:false});
+
+window.addEventListener("keydown",e=>{if(e.code==="Space")S.spaceDown=true;});
+window.addEventListener("keyup",e=>{if(e.code==="Space")S.spaceDown=false;});
+
+viewerWrap.addEventListener("mousedown",e=>{
+  if(S.spaceDown||e.button===1){
+    S.dragging=true;
+    S.dragStart={x:e.clientX,y:e.clientY,px:S.panX,py:S.panY};
+    e.preventDefault();
+  }
+});
+window.addEventListener("mousemove",e=>{
+  if(S.dragging){S.panX=S.dragStart.px+(e.clientX-S.dragStart.x);S.panY=S.dragStart.py+(e.clientY-S.dragStart.y);applyT();}
+});
+window.addEventListener("mouseup",()=>{S.dragging=false;});
+
+function toImgPt(e){
+  const r=viewerWrap.getBoundingClientRect();
+  return{x:(e.clientX-r.left-S.panX)/S.zoom, y:(e.clientY-r.top-S.panY)/S.zoom};
+}
+
+viewerWrap.addEventListener("click",e=>{
+  if(S.dragging||S.spaceDown||!S.currentPage)return;
+  const pt=toImgPt(e);
+  if(pt.x<0||pt.y<0||pt.x>S.natW||pt.y>S.natH)return;
+  handleClick(pt);
+});
+
+// ── Mode / click handling ───────────────────────────────────────────────────
+const HINTS={
+  idle:"Click '+ Trace Curve' to start. Scroll=zoom, Space+drag=pan.",
+  pick_x1y1:"Click the ORIGIN corner (bottom-left of the graph — where X=X1 and Y=Y1 meet).",
+  pick_x2:"Click the X2 point on the X axis (right end).",
+  pick_y2:"Click the Y2 point on the Y axis (top end).",
+  curve_start:"Click the START point of the curve (on the line).",
+  curve_waypoints:"Click one or more guide points on the same curve, then click 'Finish Trace'.",
+};
+function updateHint(){
+  hintBar.textContent=HINTS[S.mode]||"";
+  modeBadge.textContent=S.mode!=="idle"?("Mode: "+S.mode.replace("_"," ")):"";
+  const tracing=S.mode==="curve_waypoints";
+  undoCurvePointBtn.style.display=tracing?"inline-block":"none";
+  finishCurveBtn.style.display=tracing?"inline-block":"none";
+  undoCurvePointBtn.disabled=!tracing||S.pendingPoints.length===0;
+  finishCurveBtn.disabled=!tracing||S.pendingPoints.length<2;
+}
+
+// Pick buttons
+document.querySelectorAll(".pick-btn").forEach(btn=>{
+  btn.addEventListener("click",()=>{
+    if(!S.currentPage){alert("Upload a file and select a page first.");return;}
+    S.mode="pick_"+btn.dataset.pick;
+    updateHint();
+  });
+});
+
+addCurveBtn.addEventListener("click",()=>{
+  if(!S.currentPage)return;
+  if(!S.calibrated){
+    const go=confirm("Calibration not saved — extracted points will be in pixel coordinates, not real units.\n\nContinue anyway?");
+    if(!go)return;
+  }
+  const fallbackName="Curve_"+(Object.keys(S.curves).length+1);
+  const enteredName=curveNameInput.value.trim();
+  S.pendingName=enteredName || fallbackName;
+  curveNameInput.value=S.pendingName;
+  S.pendingPoints=[];
+  S.mode="curve_start"; updateHint();
+  redrawOverlay();
+});
+
+undoCurvePointBtn.addEventListener("click",()=>{
+  if(S.mode!=="curve_waypoints") return;
+  if(S.pendingPoints.length===0) return;
+  S.pendingPoints.pop();
+  if(S.pendingPoints.length===0){
+    S.mode="curve_start";
+  }
+  updateHint();
+  redrawOverlay();
+});
+
+finishCurveBtn.addEventListener("click",()=>{
+  if(S.mode!=="curve_waypoints") return;
+  if(S.pendingPoints.length<2){
+    alert("Pick at least 2 points: start and end.");
+    return;
+  }
+  const points=S.pendingPoints.map(p=>[p.x,p.y]);
+  const name=S.pendingName;
+  S.pendingPoints=[];
+  S.mode="idle";
+  updateHint();
+  redrawOverlay();
+  traceCurve(name,points);
+});
+
+function handleClick(pt){
+  // Calibration picks
+  if(S.mode==="pick_x1y1"){
+    // Origin corner: stores both X pixel and Y pixel
+    fields.x1px.value = pt.x.toFixed(1);
+    fields.y1px.value = pt.y.toFixed(1);
+    S.mode="idle"; updateHint(); redrawOverlay(); return;
+  }
+  if(S.mode==="pick_x2"){
+    // X2: only X pixel matters (same Y row as origin)
+    fields.x2px.value = pt.x.toFixed(1);
+    S.mode="idle"; updateHint(); redrawOverlay(); return;
+  }
+  if(S.mode==="pick_y2"){
+    // Y2: only Y pixel matters (same X column as origin)
+    fields.y2px.value = pt.y.toFixed(1);
+    S.mode="idle"; updateHint(); redrawOverlay(); return;
+  }
+  if(S.mode==="curve_start"){
+    S.pendingPoints=[pt];
+    S.mode="curve_waypoints";
+    updateHint();
+    redrawOverlay();
+    return;
+  }
+  if(S.mode==="curve_waypoints"){
+    S.pendingPoints.push(pt);
+    updateHint();
+    redrawOverlay();
+    return;
+  }
+}
+
+// ── Calibration ─────────────────────────────────────────────────────────────
+saveCalibBtn.addEventListener("click",()=>{
+  // Read directly from DOM at click time — avoids stale element refs
+  const readNumber = id => {
+    const raw = document.getElementById(id).value.trim().replace(/\s+/g, "").replace(",", ".");
+    if(!raw) return NaN;
+    const match = raw.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i);
+    return match ? parseFloat(match[0]) : NaN;
+  };
+  const x1v=readNumber("x1val"), x2v=readNumber("x2val");
+  const y1v=readNumber("y1val"), y2v=readNumber("y2val");
+  const x1p=readNumber("x1px"),  y1p=readNumber("y1px");
+  const x2p=readNumber("x2px"),  y2p=readNumber("y2px");
+
+  if(isNaN(x1p)||isNaN(y1p)){setMsg(calibMsg,"❌ Pick the Origin corner (X1/Y1) on the graph first.","err");return;}
+  if(isNaN(x2p))            {setMsg(calibMsg,"❌ Pick the X2 point on the graph first.","err");return;}
+  if(isNaN(y2p))            {setMsg(calibMsg,"❌ Pick the Y2 point on the graph first.","err");return;}
+  if(isNaN(x1v))            {setMsg(calibMsg,"❌ Enter the X1 real value (e.g. 120).","err");return;}
+  if(isNaN(x2v))            {setMsg(calibMsg,"❌ Enter the X2 real value (e.g. 140).","err");return;}
+  if(isNaN(y1v))            {setMsg(calibMsg,"❌ Enter the Y1 real value (e.g. -0.6).","err");return;}
+  if(isNaN(y2v))            {setMsg(calibMsg,"❌ Enter the Y2 real value (e.g. 0.6).","err");return;}
+  if(x1p===x2p)             {setMsg(calibMsg,"❌ X1 and X2 pixel positions are identical.","err");return;}
+  if(y1p===y2p)             {setMsg(calibMsg,"❌ Y1 and Y2 pixel positions are identical.","err");return;}
+
+  setMsg(calibMsg,"Saving…","warn");
+  fetch("/api/calibrate",{
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      session_id:S.sessionId, page:S.currentPage,
+      x_ticks:[{pixel:x1p,value:x1v},{pixel:x2p,value:x2v}],
+      y_ticks:[{pixel:y1p,value:y1v},{pixel:y2p,value:y2v}],
+    })
+  }).then(r=>r.json()).then(d=>{
+    if(d.error)throw new Error(d.error);
+    S.calibrated=true;
+    setMsg(calibMsg,"✓ Calibration saved — curves will export in real units.","ok");
+    redrawOverlay();
+  }).catch(e=>setMsg(calibMsg,"Error: "+e.message,"err"));
+});
+
+// ── Curve tracing ────────────────────────────────────────────────────────────
+function parseApiResponse(r){
+  return r.text().then(txt=>{
+    let data=null;
+    if(txt){
+      try{ data=JSON.parse(txt); }catch(_){ data=null; }
+    }
+    if(!r.ok){
+      const msg=(data&&data.error)?data.error:(txt?txt.slice(0,200):`HTTP ${r.status}`);
+      throw new Error(msg);
+    }
+    if(data===null) throw new Error("Server returned an invalid response.");
+    return data;
+  });
+}
+
+function traceCurve(name,points){
+  hintBar.textContent="Tracing… please wait.";
+  fetch("/api/trace_curve",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({session_id:S.sessionId,page:S.currentPage,name,points})
+  }).then(parseApiResponse).then(d=>{
+    if(d.error)throw new Error(d.error);
+    const color=nextColor();
+    S.curves[d.id]={id:d.id,name,page:S.currentPage,color,pixelPath:d.pixel_path,calibrated:!!d.data_path,pointCount:d.point_count||0};
+    curveNameInput.value="Curve_"+(Object.keys(S.curves).length+1);
+    renderCurveList(); redrawOverlay(); updateHint();
+  }).catch(e=>{alert("Tracing failed: "+e.message);updateHint();});
+}
+
+// ── Overlay drawing ──────────────────────────────────────────────────────────
+function redrawOverlay(){
+  svg.innerHTML="";
+
+  const x1px=parseFloat(document.getElementById("x1px").value);
+  const y1px=parseFloat(document.getElementById("y1px").value);
+  const x2px=parseFloat(document.getElementById("x2px").value);
+  const y2px=parseFloat(document.getElementById("y2px").value);
+
+  const seg=(x1,y1,x2,y2,col)=>{
+    const l=document.createElementNS("http://www.w3.org/2000/svg","line");
+    l.setAttribute("x1",x1);l.setAttribute("y1",y1);l.setAttribute("x2",x2);l.setAttribute("y2",y2);
+    l.setAttribute("stroke",col);l.setAttribute("stroke-width","2");
+    l.setAttribute("stroke-dasharray","7,4");l.setAttribute("opacity","0.9");
+    svg.appendChild(l);
+  };
+  const dot=(cx,cy,col,lbl,above,r=2)=>{
+    if(isNaN(cx)||isNaN(cy))return;
+    const c=document.createElementNS("http://www.w3.org/2000/svg","circle");
+    c.setAttribute("cx",cx);c.setAttribute("cy",cy);c.setAttribute("r",String(r));
+    c.setAttribute("fill",col);c.setAttribute("stroke","#fff");c.setAttribute("stroke-width","1");
+    svg.appendChild(c);
+    if(lbl){
+      const t=document.createElementNS("http://www.w3.org/2000/svg","text");
+      t.setAttribute("x",cx+8); t.setAttribute("y",above?cy-7:cy+14);
+      t.setAttribute("fill",col);t.setAttribute("font-size","13");
+      t.setAttribute("font-weight","bold");
+      t.setAttribute("paint-order","stroke");
+      t.setAttribute("stroke","#0d0f12");t.setAttribute("stroke-width","3");
+      t.textContent=lbl; svg.appendChild(t);
+    }
+  };
+
+  // X axis: horizontal line from origin to X2, along y=y1px row
+  const canDrawX = !isNaN(x1px)&&!isNaN(y1px)&&!isNaN(x2px);
+  if(canDrawX) seg(x1px,y1px, x2px,y1px, "#4f8cff");
+
+  // Y axis: vertical line from origin to Y2, along x=x1px col
+  const canDrawY = !isNaN(x1px)&&!isNaN(y1px)&&!isNaN(y2px);
+  if(canDrawY) seg(x1px,y1px, x1px,y2px, "#2ecc87");
+
+  // Dots — always draw when that point is picked
+  if(!isNaN(x1px)&&!isNaN(y1px)) dot(x1px,y1px,"#f0c040","X1/Y1",false,2);
+  if(!isNaN(x2px)&&!isNaN(y1px)) dot(x2px,y1px,"#4f8cff","X2",false,2);
+  if(!isNaN(x1px)&&!isNaN(y2px)) dot(x1px,y2px,"#2ecc87","Y2",true,2);
+
+  // Traced curves
+  Object.values(S.curves).filter(c=>c.page===S.currentPage).forEach(curve=>{
+    const pts=curve.pixelPath.map(p=>`${p[0]},${p[1]}`).join(" ");
+    const poly=document.createElementNS("http://www.w3.org/2000/svg","polyline");
+    poly.setAttribute("points",pts);poly.setAttribute("fill","none");
+    poly.setAttribute("stroke",curve.color);poly.setAttribute("stroke-width","2");
+    svg.appendChild(poly);
+  });
+
+  // Pending trace points (start + guide + end candidates)
+  S.pendingPoints.forEach((pt, idx)=>{
+    dot(pt.x, pt.y, "#ffffff", null, true, 1.5);
+  });
+}
+
+function drawMarker(pt,color,r=3){
+  const c=document.createElementNS("http://www.w3.org/2000/svg","circle");
+  c.setAttribute("cx",pt.x);c.setAttribute("cy",pt.y);c.setAttribute("r",r);
+  c.setAttribute("fill",color);c.setAttribute("stroke","#000");c.setAttribute("stroke-width","1");
+  svg.appendChild(c);
+}
+
+// ── Curve list ────────────────────────────────────────────────────────────────
+function renderCurveList(){
+  const list=Object.values(S.curves);
+  if(!list.length){
+    curveList.innerHTML='<span style="font-size:11px;color:var(--muted)">Traced curves appear here.</span>';
+    exportAllBtn.disabled=true; return;
+  }
+  curveList.innerHTML="";
+  list.forEach(c=>{
+    const card=document.createElement("div"); card.className="curve-card";
+    card.innerHTML=`
+      <div class="cname"><span class="dot" style="background:${c.color}"></span>${c.name}<span style="font-size:10px;color:var(--muted);margin-left:auto">pg ${c.page}</span></div>
+      <div class="meta">${c.pointCount} points · ${c.calibrated?'<span style="color:var(--green)">Real units</span>':'<span style="color:var(--yellow)">Pixel coords</span>'}</div>
+      <div style="display:flex;gap:6px;">
+        <button class="green full dlBtn">⬇ Download CSV</button>
+        <button class="red rmBtn" style="padding:6px 10px;">✕</button>
+      </div>`;
+    card.querySelector(".dlBtn").addEventListener("click",()=>window.location=`/api/export/${S.sessionId}/${c.id}`);
+    card.querySelector(".rmBtn").addEventListener("click",()=>{delete S.curves[c.id];renderCurveList();redrawOverlay();});
+    curveList.appendChild(card);
+  });
+  exportAllBtn.disabled=false;
+}
+
+// Redraw whenever pixel fields are edited manually
+["x1px","y1px","x2px","y2px"].forEach(id=>$( id).addEventListener("input",redrawOverlay));
+
+exportAllBtn.addEventListener("click",()=>window.location=`/api/export_all/${S.sessionId}`);
+
+// ── Utils ─────────────────────────────────────────────────────────────────────
+function setMsg(el,txt,cls){el.textContent=txt;el.className="msg "+(cls||"");}
+window.addEventListener("resize",()=>{if(S.currentPage)applyT();});
+})();
+</script>
+</body>
+</html>
